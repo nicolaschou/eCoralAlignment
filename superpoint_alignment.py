@@ -7,16 +7,18 @@ detection.
 import sys
 import tkinter as tk
 
-import cv2
 import numpy as np
-import torch
 
 from alignment_config import AlignmentConfig
 from fileui import AlignmentManager
-from imageui import get_keyarea, show_debug
 import imageutils as iu
 from imageutils import ImageData
-from superpoint import superpoint_pytorch
+from superpoint_matching import (
+    configure_lightglue,
+    configure_superpoint,
+    get_keypoint_pairs,
+    set_keyareas,
+)
 
 
 def superpoint_alignment() -> list:
@@ -57,8 +59,9 @@ def superpoint_alignment() -> list:
             template.keyarea = templates[0].keyarea
     set_keyareas(unaligned)
 
-    # Initialize a SuperPoint model
+    # Initialize a SuperPoint model and a LightGlue matcher
     superpoint = configure_superpoint(cfg)
+    lightglue = configure_lightglue(cfg)
 
     # Newly aligned images, returned separately from `templates` (which
     # also accumulates them as comparison targets for later images)
@@ -85,6 +88,7 @@ def superpoint_alignment() -> list:
                     unaligned[i],
                     templates[j],
                     superpoint,
+                    lightglue,
                     cfg
                 )
                 if kptsI.shape[0] == 0:
@@ -101,6 +105,7 @@ def superpoint_alignment() -> list:
             if len(kptsI_all) < 4:
                 print(f"<4 matches for {unaligned[i].filename}; skipping.")
                 continue
+            print(f"{len(kptsI_all)} matches for {unaligned[i].filename}")
             kptsT_all = np.vstack(kptsT_sets)
             keypairs = (kptsI_all, kptsT_all)
 
@@ -119,11 +124,13 @@ def superpoint_alignment() -> list:
         aligned_images.append(aligned)
         iu.export_image(aligned, out_dir)
 
-        # Release the pixel data of any template that just fell outside
-        # the sliding comparison window; it won't be matched against again
+        # Release the data of any template that just fell outside the
+        # sliding comparison window; it won't be matched against again
         drop_index = len(templates) - cfg.max_comparisons - 1
         if drop_index >= 0:
             templates[drop_index].release_image()
+            templates[drop_index].kpts_tensor = None
+            templates[drop_index].desc_tensor = None
 
     # Return list of newly aligned images
     return aligned_images
@@ -152,152 +159,6 @@ def run_alignment_manager(cfg: AlignmentConfig) -> tuple:
     templates = results["templates"]
     out_dir = results["out_dir"]
     return unaligned, templates, out_dir
-
-
-def set_keyareas(images: list):
-    """
-    Get keyareas for the provided images and store them in their
-    associated ImageData objects.
-    """
-    for image in images:
-        keyarea = get_keyarea(image)
-        if keyarea is None:
-            print(
-                "Plot closed before an area was selected. Exiting program."
-            )
-            sys.exit(0)
-        image.keyarea = keyarea
-
-
-def configure_superpoint(
-    cfg: AlignmentConfig
-) -> superpoint_pytorch.SuperPoint:
-    """
-    Configure and return a SuperPoint model with the provided
-    parameters.
-    """
-    # Load SuperPoint model and set to evaluation mode
-    superpoint = superpoint_pytorch.SuperPoint(
-        nms_radius=cfg.superpoint_nms_radius,
-        detection_threshold=cfg.superpoint_det_thresh,
-        remove_borders=cfg.superpoint_remove_borders
-    ).eval()
-
-    # Load weights into the SuperPoint model
-    weights = torch.load(cfg.weights_path, map_location=cfg.device)
-    superpoint.load_state_dict(weights)
-    superpoint.to(cfg.device)
-
-    return superpoint
-
-
-def get_keypoint_pairs(
-    image: ImageData,
-    template: ImageData,
-    superpoint: superpoint_pytorch.SuperPoint,
-    cfg: AlignmentConfig
-):
-    """
-    Compute matching keypoint pairs between an image and its template
-    using SuperPoint descriptors and a ratio-based matching criterion.
-
-    This function performs nearest-neighbor matching using a brute-force
-    matcher (L2 norm), and applies a ratio test to filter matches (a 
-    match is kept only if its distance is smaller than a fixed ratio
-    multiplied by that of the next-best match). If debugging is enabled,
-    it visualizes the matched keypoints.
-
-    Args:
-        image (ImageData): The unaligned image.
-        template (ImageData): The template image.
-        superpoint (superpoint_pytorch.SuperPoint): Initialized
-            SuperPoint model used for keypoint detection and descriptor
-            extraction.
-        cfg (AlignmentConfig): Configuration object containing model
-            parameters and debug settings.
-
-    Returns:
-        tuple[np.ndarray, np.ndarray]:
-            - `kptsI` (ndarray): Array of shape [N, 2] with (x, y)
-              coordinates of matched keypoints in `image`.
-            - `kptsT` (ndarray): Array of shape [N, 2] with (x, y)
-              coordinates of corresponding keypoints in `template`.
-    """
-    process_features(image, superpoint, cfg)
-    process_features(template, superpoint, cfg)
-
-    # Find two best matches for each descriptor
-    bf = cv2.BFMatcher(cv2.NORM_L2, crossCheck=False)
-    raw_matches = bf.knnMatch(image.desc, template.desc, k=2)
-
-    # Keep best match if its distance is less than a specified ratio of
-    # the next best match's distance
-    matches = []
-    for pair in raw_matches:
-        if len(pair) < 2:
-            continue
-        m, n = pair[0], pair[1]
-        if m.distance < cfg.ratio_test * n.distance:
-            matches.append(m)
-
-    # Match the coordinates of keypoint pairs
-    kptsI = np.zeros((len(matches), 2), dtype="float")
-    kptsT = np.zeros((len(matches), 2), dtype="float")
-    for (i, m) in enumerate(matches):
-        kptsI[i] = image.kpts[m.queryIdx]
-        kptsT[i] = template.kpts[m.trainIdx]
-
-    if cfg.debug:
-        show_debug(image, template, kptsI, kptsT)
-
-    return kptsI, kptsT
-
-
-def process_features(
-    image: ImageData,
-    superpoint: superpoint_pytorch.SuperPoint,
-    cfg: AlignmentConfig
-):
-    """
-    Process image, detect SuperPoint features (descriptors associated
-    with keypoint coordinates) within a specified key area, and store
-    the results.
-
-    Args:
-        image (ImageData): ImageData object that contains the source
-            image. Processing and feature detection results are stored
-            in this object.
-        superpoint (superpoint_pytorch.SuperPoint): Initialized
-            SuperPoint model.
-        cfg (AlignmentConfig): Parameters for preprocessing and feature
-            detection.
-
-    `image.processed` is freed once keypoints/descriptors have been
-    extracted from it, since it is not needed again afterward.
-    """
-    x1, y1, x2, y2 = image.keyarea
-    if image.kpts is None or image.desc is None:
-        if image.processed is None:
-            image.process_image(cfg)
-
-        # Detect features in keyarea
-        img_area = image.processed[y1:y2, x1:x2] / 255.0  # normalize
-        area_scaled = iu.scale_image(img_area, cfg.scale)
-        with torch.no_grad():
-            # Convert np.ndarray into tensor [1, 1, H, W]
-            tensor = torch.from_numpy(area_scaled[None, None]).float()
-            tensor = tensor.to(cfg.device)
-            results = superpoint({"image": tensor})
-
-        # Extract keypoints and descriptors
-        kpts = results["keypoints"][0].cpu().numpy()
-        kpts_rescaled = kpts / cfg.scale
-        kpts_rescaled += np.array([x1, y1])
-        image.kpts = kpts_rescaled
-        image.desc = results["descriptors"][0].cpu().numpy()
-
-        # No longer needed now that kpts/desc are cached
-        image.processed = None
 
 
 if __name__ == "__main__":

@@ -24,7 +24,6 @@ class AlignmentConfig:
     implemented in superpoint_alignment.py.
 
     Attributes:
-        weights_path (str): Path to the pretrained SuperPoint weights.
         aligned_prefix (str): Prefix added to filenames of aligned
             images.
         device (str): Torch device the SuperPoint model and its inputs
@@ -46,8 +45,11 @@ class AlignmentConfig:
             SuperPoint keypoint confidence.
         superpoint_remove_borders (int): Number of pixels to ignore
             along image borders when detecting keypoints.
-        ratio_test (float): Ratio threshold used during descriptor
-            matching (Lowe’s ratio test).
+        superpoint_max_keypoints (int | None): Maximum number of
+            keypoints to keep per image, by detection score. This bounds
+            LightGlue's memory/compute use.
+        lightglue_threshold (float): Confidence threshold for keeping a
+            match from LightGlue.
         scale (float): Scaling factor applied to images before
             processing with SuperPoint.
 
@@ -55,7 +57,6 @@ class AlignmentConfig:
             diagnostic output for debugging.
     """
     # File management
-    weights_path: str = "superpoint/superpoint_v6_from_tf.pth"
     aligned_prefix: str = "aligned_"
 
     # Compute
@@ -73,7 +74,8 @@ class AlignmentConfig:
     superpoint_nms_radius: int = 5
     superpoint_det_thresh: float = 0.005
     superpoint_remove_borders: int = 8
-    ratio_test: float = 0.8
+    superpoint_max_keypoints: int | None = 2048
+    lightglue_threshold: float = 0.3
     scale: float = 0.5
 
     # Debug

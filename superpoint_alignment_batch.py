@@ -21,6 +21,7 @@ from superpoint_matching import (
     configure_lightglue,
     configure_superpoint,
     get_keypoint_pairs,
+    propagate_features,
     set_keyareas,
 )
 
@@ -112,17 +113,19 @@ def superpoint_alignment_job(job: AlignmentJob, cfg: AlignmentConfig) -> list:
             if len(kptsI_all) < 4:
                 print(f"<4 matches for {unaligned[i].filename}; skipping.")
                 continue
+            print(f"{len(kptsI_all)} matches for {unaligned[i].filename}")
             kptsT_all = np.vstack(kptsT_sets)
             keypairs = (kptsI_all, kptsT_all)
 
             # Transform/align
             template = templates[0]
-            aligned = iu.transform_image(unaligned[i], template, keypairs)
+            aligned, H = iu.transform_image(unaligned[i], template, keypairs)
             aligned.filename = f"{cfg.aligned_prefix}{unaligned[i].filename}"
 
             # The keyarea of the aligned image is now the same as in the
             # template(s) it was aligned to
             aligned.keyarea = template.keyarea
+            propagate_features(unaligned[i], aligned, H, cfg)
 
         # Store as a comparison template for later images, and record it
         # as a result of this run
@@ -130,13 +133,15 @@ def superpoint_alignment_job(job: AlignmentJob, cfg: AlignmentConfig) -> list:
         aligned_images.append(aligned)
         iu.export_image(aligned, out_dir)
 
-        # Release the data of any template that just fell outside the
-        # sliding comparison window; it won't be matched against again
+        # Free template/unaligned image data that is no longer needed
         drop_index = len(templates) - cfg.max_comparisons - 1
         if drop_index >= 0:
             templates[drop_index].release_image()
             templates[drop_index].kpts_tensor = None
             templates[drop_index].desc_tensor = None
+        unaligned[i].release_image()
+        unaligned[i].kpts_tensor = None
+        unaligned[i].desc_tensor = None
 
     # Return list of newly aligned images
     return aligned_images
@@ -261,14 +266,15 @@ if __name__ == "__main__":
     cfg = AlignmentConfig()
     a_jobs = parse_files(cfg)
 
-    for job in a_jobs:
-        if job.templates:
-            set_keyareas([job.templates[0]])
-            for temp in job.templates[1:]:
-                temp.keyarea = job.templates[0].keyarea
+    if cfg.use_keyareas:
+        for job in a_jobs:
+            if job.templates:
+                set_keyareas([job.templates[0]])
+                for temp in job.templates[1:]:
+                    temp.keyarea = job.templates[0].keyarea
 
-        if job.unaligned:
-            set_keyareas(job.unaligned)
+            if job.unaligned:
+                set_keyareas(job.unaligned)
 
     start = time.time()
 

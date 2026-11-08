@@ -17,6 +17,7 @@ from superpoint_matching import (
     configure_lightglue,
     configure_superpoint,
     get_keypoint_pairs,
+    propagate_features,
     set_keyareas,
 )
 
@@ -53,11 +54,12 @@ def superpoint_alignment() -> list:
     templates = list(templates)
 
     # Obtain areas for keypoint detection
-    if templates:
-        set_keyareas([templates[0]])
-        for template in templates[1:]:
-            template.keyarea = templates[0].keyarea
-    set_keyareas(unaligned)
+    if cfg.use_keyareas:
+        if templates:
+            set_keyareas([templates[0]])
+            for template in templates[1:]:
+                template.keyarea = templates[0].keyarea
+        set_keyareas(unaligned)
 
     # Initialize a SuperPoint model and a LightGlue matcher
     superpoint = configure_superpoint(cfg)
@@ -111,12 +113,13 @@ def superpoint_alignment() -> list:
 
             # Transform/align
             template = templates[0]
-            aligned = iu.transform_image(unaligned[i], template, keypairs)
+            aligned, H = iu.transform_image(unaligned[i], template, keypairs)
             aligned.filename = f"{cfg.aligned_prefix}{unaligned[i].filename}"
 
             # The keyarea of the aligned image is now the same as in the
             # template(s) it was aligned to
             aligned.keyarea = template.keyarea
+            propagate_features(unaligned[i], aligned, H, cfg)
 
         # Store as a comparison template for later images, and record it
         # as a result of this run
@@ -124,13 +127,15 @@ def superpoint_alignment() -> list:
         aligned_images.append(aligned)
         iu.export_image(aligned, out_dir)
 
-        # Release the data of any template that just fell outside the
-        # sliding comparison window; it won't be matched against again
+        # Free template/unaligned image data that is no longer needed
         drop_index = len(templates) - cfg.max_comparisons - 1
         if drop_index >= 0:
             templates[drop_index].release_image()
             templates[drop_index].kpts_tensor = None
             templates[drop_index].desc_tensor = None
+        unaligned[i].release_image()
+        unaligned[i].kpts_tensor = None
+        unaligned[i].desc_tensor = None
 
     # Return list of newly aligned images
     return aligned_images

@@ -32,6 +32,8 @@ class AlignmentConfig:
 
         max_comparisons (int): Maximum number of template images to
             compare against when aligning a new unaligned image.
+        use_keyareas (bool): If True, prompts for a keyarea in each
+            image, restricting feature detection.
 
         clahe_clip_limit (float): Contrast-limited adaptive histogram
             equalization (CLAHE) clip limit for contrast enhancement.
@@ -64,6 +66,7 @@ class AlignmentConfig:
 
     # Alignment pipeline
     max_comparisons: int = 10
+    use_keyareas: bool = False
 
     # Preprocessing
     clahe_clip_limit: float = 3.0

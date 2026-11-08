@@ -290,7 +290,7 @@ def transform_image(
     template: ImageData,
     keypairs: tuple,
     outlier_protection: bool = True
-) -> ImageData:
+) -> tuple:
     """
     Applies a homography transformation to an image based on given
     keypoint pairs.
@@ -308,7 +308,10 @@ def transform_image(
             used.
 
     Returns:
-        ImageData: The aligned/transformed image.
+        tuple[ImageData, np.ndarray]:
+            - `aligned` (ImageData): The aligned/transformed image.
+            - `H` (np.ndarray): The 3x3 homography matrix used to
+              produce it.
     """
     # Validate inputs
     if image.image is None:
@@ -349,7 +352,7 @@ def transform_image(
     aligned_raw = cv2.warpPerspective(image.image, H, (w, h))
     aligned = ImageData(aligned_raw)
 
-    return aligned
+    return aligned, H
 
 
 def load_image(path_str: str) -> ImageData:

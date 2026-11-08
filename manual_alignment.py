@@ -51,7 +51,7 @@ def manual_alignment() -> list:
             )
             sys.exit(0)
         keypairs = (image.kpts, template.kpts)
-        aligned = iu.transform_image(image, template, keypairs, False)
+        aligned, _ = iu.transform_image(image, template, keypairs, False)
         aligned.filename = f"{aligned_prefix}{image.filename}"
 
         # Store and export the aligned image

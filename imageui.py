@@ -2,13 +2,11 @@
 Author: Nico Chou
 
 Matplotlib-based visualization and input utilities for interactive image
-alignment (area selection, keypoints, and debugging).
+alignment (keypoint selection and debugging).
 """
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib import patches
-from matplotlib.widgets import RectangleSelector
 from mpl_interactions import zoom_factory
 
 import imageutils as iu
@@ -94,89 +92,6 @@ def template_plot(
         )
 
     return fig, ax
-
-
-def get_keyarea(image_data: ImageData) -> np.ndarray | None:
-    """
-    Collect a rectangular area in an image from user input.
-
-    The area is drawn with the mouse, can be reset with Backspace, and
-    is confirmed with Enter. Once confirmed, the coordinates of the
-    rectangle are returned.
-
-    Args:
-        image_data (ImageData): ImageData object for the image.
-
-    Returns:
-        np.ndarray | None: (x1, y1, x2, y2) integer coordinates, or
-            None if the window is closed before an area is selected.
-    """
-
-    # Plot image
-    rgb = iu.rgb_image(image_data.image)
-    fig, ax = mpl_window(rgb, 9)
-    fig.canvas.manager.set_window_title(image_data.filename)
-    ax.imshow(rgb)
-
-    area = None  # stores area coordinates
-    box = None  # stores the rectangle patch
-
-    # Callback for RectangleSelector; acts when a rectangle is drawn.
-    def onselect(eclick, erelease):
-        nonlocal area, box
-
-        if area is None:
-            # Top left: (x1, y1), bottom right: (x2, y2)
-            x1, x2 = sorted([int(eclick.xdata), int(erelease.xdata)])
-            y1, y2 = sorted([int(eclick.ydata), int(erelease.ydata)])
-
-            # Draw the rectangle after it is selected
-            box = patches.Rectangle(
-                (x1, y1),
-                x2-x1,
-                y2-y1,
-                edgecolor="r",
-                facecolor="none"
-            )
-            ax.add_patch(box)
-            area = np.array([x1, y1, x2, y2])
-            fig.canvas.draw()
-
-    rect_selector = RectangleSelector(
-        ax, onselect,
-        useblit=True,
-        button=[1],
-        minspanx=5,
-        minspany=5,
-        spancoords="pixels"
-    )
-
-    # Key press callback
-    def onkey(event):
-        nonlocal area, box
-
-        # backspace -> reset area
-        if event.key == "backspace":
-            if area is not None:
-                box.remove()
-                box = None
-                area = None
-                fig.canvas.draw()
-
-        # enter -> close figure (only after areas are collected)
-        if event.key == "enter":
-            if area is not None:
-                rect_selector.set_active(False)
-                fig.canvas.mpl_disconnect(cid_key)
-                plt.close(fig)
-            else:
-                print("Select an area first")
-
-    # Connect the event handler and display the image
-    cid_key = fig.canvas.mpl_connect("key_press_event", onkey)
-    plt.show()
-
-    return area
 
 
 def get_keypoints(

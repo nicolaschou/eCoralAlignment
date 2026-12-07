@@ -18,7 +18,6 @@ from superpoint_matching import (
     configure_superpoint,
     get_keypoint_pairs,
     propagate_features,
-    set_keyareas,
 )
 
 
@@ -31,8 +30,7 @@ def superpoint_alignment() -> list:
     of unaligned images, template images, and an output directory.
     For each unaligned image, feature matches are computed between it
     and up to a specified maximum of the preceding templates in the
-    processing order (feature detection is restricted to keyareas in
-    each image that are selected by the user). From these feature
+    processing order. From these feature
     matches, the function estimates the geometric transform, saves the
     aligned result to the specified output directory, and stores it as a
     template to be used for aligning the following images. If no
@@ -53,14 +51,6 @@ def superpoint_alignment() -> list:
     # returned by the alignment manager
     templates = list(templates)
 
-    # Obtain areas for keypoint detection
-    if cfg.use_keyareas:
-        if templates:
-            set_keyareas([templates[0]])
-            for template in templates[1:]:
-                template.keyarea = templates[0].keyarea
-        set_keyareas(unaligned)
-
     # Initialize a SuperPoint model and a LightGlue matcher
     superpoint = configure_superpoint(cfg)
     lightglue = configure_lightglue(cfg)
@@ -77,8 +67,7 @@ def superpoint_alignment() -> list:
             # If there are no templates, consider first image as aligned
             aligned = ImageData(
                 image=unaligned[i].image,
-                filename=f"{cfg.aligned_prefix}{unaligned[i].filename}",
-                keyarea=unaligned[i].keyarea
+                filename=f"{cfg.aligned_prefix}{unaligned[i].filename}"
             )
         else:
             # Collect keypoint pairs with templates
@@ -118,10 +107,6 @@ def superpoint_alignment() -> list:
                 print(f"Homography fit failed for {unaligned[i].filename}; skipping.")
                 continue
             aligned.filename = f"{cfg.aligned_prefix}{unaligned[i].filename}"
-
-            # The keyarea of the aligned image is now the same as in the
-            # template(s) it was aligned to
-            aligned.keyarea = template.keyarea
             propagate_features(unaligned[i], aligned, H, cfg)
 
             if cfg.score_alignment:

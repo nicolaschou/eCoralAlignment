@@ -34,8 +34,6 @@ class AlignmentConfig:
 
         max_comparisons (int): Maximum number of template images to
             compare against when aligning a new unaligned image.
-        use_keyareas (bool): If True, prompts for a keyarea in each
-            image, restricting feature detection.
 
         superpoint_nms_radius (int): Non-maximum suppression radius for
             keypoint detection in SuperPoint.
@@ -63,7 +61,6 @@ class AlignmentConfig:
 
     # Alignment pipeline
     max_comparisons: int = 5
-    use_keyareas: bool = False
 
     # Matching
     superpoint_nms_radius: int = 6

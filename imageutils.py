@@ -61,8 +61,6 @@ class ImageData:
             lazily on first access. Defaults to None.
         filename (str | None): The name of the image file. Defaults to
             None.
-        keyarea (np.ndarray | None): Rectangular area of interest
-            represented as [x1, y1, x2, y2]. Defaults to None.
         kpts (np.ndarray | None): Array of keypoints that were manually
             selected by the user, or that correspond to detected
             features (shape: [N, 2]). Defaults to None.
@@ -75,7 +73,6 @@ class ImageData:
         image: np.ndarray | None = None,
         filename: str | None = None,
         path: Path | None = None,
-        keyarea: np.ndarray | None = None,
         kpts: np.ndarray | None = None,
         desc: np.ndarray | None = None
     ):
@@ -90,8 +87,6 @@ class ImageData:
             path (Path, optional): Path to decode `image` from on first
                 access, if `image` is not given directly. Defaults to
                 None.
-            keyarea (np.ndarray, optional): Rectangular area of interest
-                represented as [x1, y1, x2, y2]. Defaults to None.
             kpts (np.ndarray, optional): Array of keypoints that were
                 manually selected by the user, or that correspond to
                 detected features (shape: [N, 2]). Defaults to None.
@@ -102,7 +97,6 @@ class ImageData:
         self._path = path
         self.image = image
         self.filename = filename
-        self.keyarea = keyarea
         self.kpts = kpts
         self.desc = desc
 
@@ -134,17 +128,6 @@ class ImageData:
         else:
             value = check_string(value, "filename")
             self._filename = check_extn(value, "filename")
-
-    @property
-    def keyarea(self) -> np.ndarray | None:
-        return self._keyarea
-
-    @keyarea.setter
-    def keyarea(self, value: np.ndarray | None):
-        if value is None:
-            self._keyarea = None
-        else:
-            self._keyarea = check_shape(value, (4,), "keyarea")
 
     @property
     def kpts(self) -> np.ndarray | None:

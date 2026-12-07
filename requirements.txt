@@ -2,9 +2,15 @@
 #   python3 -m venv .venv && source .venv/bin/activate
 #   python -m pip install -r requirements.txt
 
+# Alignment pipeline
 torch~=2.15
 opencv-python~=5.0
 numpy~=2.5
 matplotlib~=3.11
 mpl-interactions~=0.24
 PyQt6~=6.12
+lightglue @ git+https://github.com/cvg/LightGlue.git@5a650c444718caffc2669dc0094cde908f42dd73
+
+# Benchmark plots (benchmark_results.ipynb)
+pandas~=3.1
+ipykernel~=7.4

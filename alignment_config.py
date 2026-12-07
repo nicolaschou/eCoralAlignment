@@ -24,9 +24,10 @@ class AlignmentConfig:
     implemented in superpoint_alignment.py.
 
     Attributes:
-        weights_path (str): Path to the pretrained SuperPoint weights.
         aligned_prefix (str): Prefix added to filenames of aligned
             images.
+        export_images (bool): If True, saves each aligned image to the
+            output directory.
         device (str): Torch device the SuperPoint model and its inputs
             are placed on ("cuda", "mps", or "cpu"). Defaults to the
             best available device.
@@ -34,47 +35,39 @@ class AlignmentConfig:
         max_comparisons (int): Maximum number of template images to
             compare against when aligning a new unaligned image.
 
-        clahe_clip_limit (float): Contrast-limited adaptive histogram
-            equalization (CLAHE) clip limit for contrast enhancement.
-        clahe_tile_size (int): Tile size used in CLAHE preprocessing.
-        gaussian_ksize (int): Kernel size for Gaussian blurring. Must
-            be an odd integer.
-
         superpoint_nms_radius (int): Non-maximum suppression radius for
             keypoint detection in SuperPoint.
-        superpoint_det_thresh (float): Detection threshold for
-            SuperPoint keypoint confidence.
         superpoint_remove_borders (int): Number of pixels to ignore
             along image borders when detecting keypoints.
-        ratio_test (float): Ratio threshold used during descriptor
-            matching (Lowe’s ratio test).
+        superpoint_max_keypoints (int | None): Maximum number of
+            keypoints to keep per image, by detection score. This bounds
+            LightGlue's memory/compute use.
         scale (float): Scaling factor applied to images before
             processing with SuperPoint.
 
         debug (bool): If True, enables additional visualization and
             diagnostic output for debugging.
+        score_alignment (bool): If True, computes alignment quality
+            metrics (SSIM, NCC, and gradient NCC against the
+            template) for each aligned image and stores them in its
+            `stats` attribute.
     """
     # File management
-    weights_path: str = "superpoint/superpoint_v6_from_tf.pth"
     aligned_prefix: str = "aligned_"
+    export_images: bool = True
 
     # Compute
     device: str = field(default_factory=_default_device)
 
     # Alignment pipeline
-    max_comparisons: int = 10
-
-    # Preprocessing
-    clahe_clip_limit: float = 3.0
-    clahe_tile_size: int = 4
-    gaussian_ksize: int = 27  # must be odd
+    max_comparisons: int = 5
 
     # Matching
-    superpoint_nms_radius: int = 5
-    superpoint_det_thresh: float = 0.005
+    superpoint_nms_radius: int = 6
     superpoint_remove_borders: int = 8
-    ratio_test: float = 0.8
-    scale: float = 0.5
+    superpoint_max_keypoints: int | None = 1024
+    scale: float = 0.25
 
     # Debug
     debug: bool = False
+    score_alignment: bool = False

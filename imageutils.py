@@ -9,8 +9,6 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from alignment_config import AlignmentConfig
-
 
 def check_shape(arr: np.ndarray, shape: tuple, name: str) -> np.ndarray:
     """Validate the shape of a numpy array (ignore -1)."""
@@ -32,11 +30,6 @@ def check_shape(arr: np.ndarray, shape: tuple, name: str) -> np.ndarray:
 def check_bgr(img: np.ndarray, name: str) -> np.ndarray:
     """Validate that an image is in BGR format."""
     return check_shape(img, (-1, -1, 3), name)
-
-
-def check_gray(img: np.ndarray, name: str) -> np.ndarray:
-    """Validate that an image is in grayscale format."""
-    return check_shape(img, (-1, -1), name)
 
 
 def check_string(string: str, name: str) -> str:
@@ -68,10 +61,6 @@ class ImageData:
             lazily on first access. Defaults to None.
         filename (str | None): The name of the image file. Defaults to
             None.
-        processed (np.ndarray | None): Processed version of the image
-            used for keypoint detection (grayscale). Defaults to None.
-        keyarea (np.ndarray | None): Rectangular area of interest
-            represented as [x1, y1, x2, y2]. Defaults to None.
         kpts (np.ndarray | None): Array of keypoints that were manually
             selected by the user, or that correspond to detected
             features (shape: [N, 2]). Defaults to None.
@@ -84,8 +73,6 @@ class ImageData:
         image: np.ndarray | None = None,
         filename: str | None = None,
         path: Path | None = None,
-        processed: np.ndarray | None = None,
-        keyarea: np.ndarray | None = None,
         kpts: np.ndarray | None = None,
         desc: np.ndarray | None = None
     ):
@@ -100,11 +87,6 @@ class ImageData:
             path (Path, optional): Path to decode `image` from on first
                 access, if `image` is not given directly. Defaults to
                 None.
-            processed (np.ndarray, optional): Processed version of the
-                image used for keypoint detection (grayscale). Defaults
-                to None.
-            keyarea (np.ndarray, optional): Rectangular area of interest
-                represented as [x1, y1, x2, y2]. Defaults to None.
             kpts (np.ndarray, optional): Array of keypoints that were
                 manually selected by the user, or that correspond to
                 detected features (shape: [N, 2]). Defaults to None.
@@ -115,8 +97,6 @@ class ImageData:
         self._path = path
         self.image = image
         self.filename = filename
-        self.processed = processed
-        self.keyarea = keyarea
         self.kpts = kpts
         self.desc = desc
 
@@ -150,28 +130,6 @@ class ImageData:
             self._filename = check_extn(value, "filename")
 
     @property
-    def processed(self) -> np.ndarray | None:
-        return self._processed
-
-    @processed.setter
-    def processed(self, value: np.ndarray | None):
-        if value is None:
-            self._processed = None
-        else:
-            self._processed = check_gray(value, "processed")
-
-    @property
-    def keyarea(self) -> np.ndarray | None:
-        return self._keyarea
-
-    @keyarea.setter
-    def keyarea(self, value: np.ndarray | None):
-        if value is None:
-            self._keyarea = None
-        else:
-            self._keyarea = check_shape(value, (4,), "keyarea")
-
-    @property
     def kpts(self) -> np.ndarray | None:
         return self._kpts
 
@@ -202,45 +160,11 @@ class ImageData:
         """
         Drop the decoded `image` to free memory, if it can be reloaded
         from `_path` later. No-op otherwise, since an image built from
-        an in-memory array only (e.g. a warped alignment result) would
-        be lost for good.
+        an in-memory array only (e.g. a warped alignment result that
+        has not been exported) would be lost for good.
         """
         if self._path is not None:
             self._image = None
-
-    def process_image(self, cfg: AlignmentConfig):
-        """
-        Process this image for feature detection.
-
-        The processed image is stored in the `processed` attribute of
-        this object.
-
-        Args:
-            cfg (AlignmentConfig): Configuration specifying the
-                preprocessing parameters.
-
-        Returns:
-            None: The processed image is stored in `self.processed`.
-        """
-        if self.image is None:
-            raise ValueError("ImageData.image is None")
-
-        gray = cv2.cvtColor(self.image, cv2.COLOR_BGR2GRAY)
-
-        # Enhance contrast using CLAHE
-        clahe = cv2.createCLAHE(
-            clipLimit=cfg.clahe_clip_limit,
-            tileGridSize=(cfg.clahe_tile_size, cfg.clahe_tile_size),
-        )
-        contrasted = clahe.apply(gray)
-
-        # Apply Gaussian blur
-        blurred = cv2.GaussianBlur(
-            contrasted,
-            (cfg.gaussian_ksize, cfg.gaussian_ksize),
-            0,
-        )
-        self.processed = blurred
 
 
 # Functions for np.ndarray images --------------------------------------
@@ -290,7 +214,7 @@ def transform_image(
     template: ImageData,
     keypairs: tuple,
     outlier_protection: bool = True
-) -> ImageData:
+) -> tuple:
     """
     Applies a homography transformation to an image based on given
     keypoint pairs.
@@ -302,13 +226,16 @@ def transform_image(
             set).
         keypairs (tuple): A tuple containing two numpy arrays
             (src_points, dst_points).
-        outlier_protection (bool, optional): If True (default), applies
-            robust estimation using the Least Median of Squares (LMEDS)
-            method in OpenCV. If False, a least-squares approach is
-            used.
+        outlier_protection (bool, optional): If True (default), uses
+            OpenCV's least-median (LMEDS) method. If False, uses
+            least-squares.
 
     Returns:
-        ImageData: The aligned/transformed image.
+        tuple[ImageData | None, np.ndarray | None]:
+            - `aligned` (ImageData | None): The aligned/transformed
+              image, or None if the homography fit failed.
+            - `H` (np.ndarray | None): The 3x3 homography matrix used
+              to produce it, or None if the fit failed.
     """
     # Validate inputs
     if image.image is None:
@@ -339,17 +266,130 @@ def transform_image(
         method = cv2.LMEDS
 
     # Compute the homography matrix
-    H, mask = cv2.findHomography(
-        keypairs[0],
-        keypairs[1],
-        method=method
-    )
+    H, _ = cv2.findHomography(keypairs[0], keypairs[1], method=method)
+
+    if H is None:
+        return None, None
+
     # Use the homography matrix to transform the image
     h, w = template.image.shape[:2]
     aligned_raw = cv2.warpPerspective(image.image, H, (w, h))
     aligned = ImageData(aligned_raw)
 
-    return aligned
+    return aligned, H
+
+
+# Long side, in pixels, that images are downscaled to before scoring
+SCORE_LONG_SIDE = 1024
+
+
+def _masked_ncc(a: np.ndarray, b: np.ndarray, valid: np.ndarray) -> float:
+    """Pearson correlation of two images over the `valid` pixels."""
+    a = a[valid] - a[valid].mean()
+    b = b[valid] - b[valid].mean()
+    denom = np.sqrt((a * a).sum() * (b * b).sum())
+    return float((a * b).sum() / denom) if denom != 0 else float("nan")
+
+
+def _masked_ssim(a: np.ndarray, b: np.ndarray, valid: np.ndarray) -> float:
+    """
+    Mean SSIM of two 8-bit images over the `valid` pixels, using the
+    standard 11x11 Gaussian window (sigma 1.5) and constants from Wang
+    et al. (2004).
+    """
+    a = a.astype(np.float64)
+    b = b.astype(np.float64)
+
+    def blur(img):
+        return cv2.GaussianBlur(img, (11, 11), 1.5)
+
+    mu_a, mu_b = blur(a), blur(b)
+    var_a = blur(a * a) - mu_a * mu_a
+    var_b = blur(b * b) - mu_b * mu_b
+    cov = blur(a * b) - mu_a * mu_b
+
+    # Stabilizing constants for a 8-bit images
+    c1 = (0.01 * 255) ** 2
+    c2 = (0.03 * 255) ** 2
+
+    # Per-pixel SSIM, averaged over the valid region
+    ssim_map = (
+        (2 * mu_a * mu_b + c1) * (2 * cov + c2)
+        / ((mu_a ** 2 + mu_b ** 2 + c1) * (var_a + var_b + c2))
+    )
+    return float(ssim_map[valid].mean())
+
+
+def _gradient_magnitude(img: np.ndarray) -> np.ndarray:
+    """Per-pixel edge strength (3x3 Sobel gradient magnitude)."""
+    gx = cv2.Sobel(img, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(img, cv2.CV_32F, 0, 1, ksize=3)
+    return cv2.magnitude(gx, gy)
+
+
+def score_alignment(
+    source: ImageData,
+    aligned: ImageData,
+    template: ImageData,
+    H: np.ndarray
+) -> dict:
+    """
+    Score how well an aligned image visually matches its template.
+
+    Both images are converted to grayscale and scaled so their long
+    side is SCORE_LONG_SIDE. Scores are computed only where the two
+    images overlap.
+
+    Args:
+        source (ImageData): The unaligned image `aligned` was warped
+            from (only its size is used).
+        aligned (ImageData): The aligned image produced from `H`.
+        template (ImageData): The destination image `aligned` was
+            warped to match.
+        H (np.ndarray): The 3x3 homography from transform_image().
+
+    Returns:
+        dict: Each score is higher for a better match (1 is perfect).
+            - `ssim` (float): Mean structural similarity.
+            - `ncc` (float): Normalized cross-correlation of pixel
+              intensities.
+            - `gradient_ncc` (float): Normalized cross-correlation of
+              gradient magnitudes.
+    """
+    th, tw = template.image.shape[:2]
+    sh, sw = source.image.shape[:2]
+
+    # Region of the template frame that `aligned` has pixels for
+    valid = cv2.warpPerspective(np.ones((sh, sw), np.uint8), H, (tw, th))
+
+    # Scale to a fixed size for speed and consistent scores
+    f = SCORE_LONG_SIDE / max(th, tw)
+    size = (round(tw * f), round(th * f))
+
+    def prep(img):
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        return cv2.resize(gray, size, interpolation=cv2.INTER_AREA).astype(np.float32)
+
+    a, t = prep(aligned.image), prep(template.image)
+    valid = cv2.resize(valid, size, interpolation=cv2.INTER_NEAREST)
+    
+    # Shrink by the SSIM window
+    valid = cv2.erode(
+        valid, np.ones((11, 11), np.uint8),
+        borderType=cv2.BORDER_CONSTANT, borderValue=0,
+    ).astype(bool)
+
+    if not valid.any():
+        nan = float("nan")
+        return {"ssim": nan, "ncc": nan, "gradient_ncc": nan}
+
+    return {
+        "ssim": _masked_ssim(a, t, valid),
+        "ncc": _masked_ncc(a, t, valid),
+        "gradient_ncc": _masked_ncc(
+            _gradient_magnitude(a), _gradient_magnitude(t), valid
+        ),
+    }
 
 
 def load_image(path_str: str) -> ImageData:
@@ -388,6 +428,9 @@ def export_image(image: ImageData, out_dir: str | None) -> str | None:
         out_dir (str | None): Directory to save the image in. If None,
             the image is saved in the current working directory.
 
+    On success, the saved file becomes `image`'s backing path, so
+    `image.release_image()` can free its data.
+
     Returns:
         str | None: The full path where the image was saved, or None if
         saving failed.
@@ -411,6 +454,7 @@ def export_image(image: ImageData, out_dir: str | None) -> str | None:
 
     # Attempt to save image
     if cv2.imwrite(str(save_path), image.image):
-        return str(save_path.resolve())
+        image._path = save_path.resolve()
+        return str(image._path)
     else:
         return None

@@ -1,0 +1,13 @@
+{
+  "aligned_prefix": "aligned_",
+  "export_images": false,
+  "device": "mps",
+  "max_comparisons": 5,
+  "use_keyareas": false,
+  "superpoint_nms_radius": 6,
+  "superpoint_remove_borders": 8,
+  "superpoint_max_keypoints": 1024,
+  "scale": 0.25,
+  "debug": false,
+  "score_alignment": true
+}

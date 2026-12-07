@@ -18,6 +18,9 @@ from imageui import get_keyarea, show_debug
 import imageutils as iu
 from imageutils import ImageData
 
+SUPERPOINT_DETECTION_THRESHOLD = 0.0005
+LIGHTGLUE_FILTER_THRESHOLD = 0.1
+
 
 def keyarea_bounds(image: ImageData) -> tuple:
     """
@@ -53,7 +56,7 @@ def configure_superpoint(cfg: AlignmentConfig) -> SuperPoint:
     """
     superpoint = SuperPoint(
         nms_radius=cfg.superpoint_nms_radius,
-        detection_threshold=cfg.superpoint_det_thresh,
+        detection_threshold=SUPERPOINT_DETECTION_THRESHOLD,
         remove_borders=cfg.superpoint_remove_borders,
         max_num_keypoints=cfg.superpoint_max_keypoints
     ).eval().to(cfg.device)
@@ -67,7 +70,7 @@ def configure_lightglue(cfg: AlignmentConfig) -> LightGlue:
     """
     lightglue = LightGlue(
         features="superpoint",
-        filter_threshold=cfg.lightglue_threshold
+        filter_threshold=LIGHTGLUE_FILTER_THRESHOLD
     ).eval().to(cfg.device)
 
     return lightglue
@@ -139,29 +142,21 @@ def process_features(
     cfg: AlignmentConfig
 ):
     """
-    Process image, detect SuperPoint features (descriptors associated
-    with keypoint coordinates) within a specified key area, and store
-    the results.
+    Detect SuperPoint features (descriptors associated with keypoint
+    coordinates) within a specified key area, and store the results.
 
     Args:
         image (ImageData): ImageData object that contains the source
-            image. Processing and feature detection results are stored
-            in this object.
+            image. Feature detection results are stored in this object.
         superpoint (SuperPoint): Initialized SuperPoint model.
-        cfg (AlignmentConfig): Parameters for preprocessing and feature
-            detection.
-
-    `image.processed` is freed once keypoints/descriptors have been
-    extracted from it, since it is not needed again afterward.
+        cfg (AlignmentConfig): Parameters for feature detection.
     """
     if image.kpts is None:
-        if image.processed is None:
-            image.process_image(cfg)
-
         x1, y1, x2, y2 = keyarea_bounds(image)
 
         # Detect features in keyarea
-        img_area = image.processed[y1:y2, x1:x2] / 255.0  # normalize
+        gray = cv2.cvtColor(image.image[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+        img_area = gray / 255.0
         area_scaled = iu.scale_image(img_area, cfg.scale)
         with torch.no_grad():
             # Convert np.ndarray into tensor [1, 1, H, W]
@@ -181,9 +176,6 @@ def process_features(
         h_scaled, w_scaled = area_scaled.shape[:2]
         image.detection_size = (w_scaled, h_scaled)
 
-        # No longer needed now that kpts/desc are cached
-        image.processed = None
-
 
 def propagate_features(
     source: ImageData,
@@ -202,8 +194,7 @@ def propagate_features(
             `.keyarea` already set. Receives the propagated features.
         H (np.ndarray): The 3x3 homography matrix used to produce
             `aligned` from `source`.
-        cfg (AlignmentConfig): Parameters for preprocessing and feature
-            detection.
+        cfg (AlignmentConfig): Parameters for feature detection.
     """
     x1, y1, x2, y2 = keyarea_bounds(aligned)
 

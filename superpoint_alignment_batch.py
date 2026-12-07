@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import torch
 
 from alignment_config import AlignmentConfig
 import imageutils as iu
@@ -120,6 +121,9 @@ def superpoint_alignment_job(job: AlignmentJob, cfg: AlignmentConfig) -> list:
             # Transform/align
             template = templates[0]
             aligned, H = iu.transform_image(unaligned[i], template, keypairs)
+            if aligned is None:
+                print(f"Homography fit failed for {unaligned[i].filename}; skipping.")
+                continue
             aligned.filename = f"{cfg.aligned_prefix}{unaligned[i].filename}"
 
             # The keyarea of the aligned image is now the same as in the
@@ -127,11 +131,14 @@ def superpoint_alignment_job(job: AlignmentJob, cfg: AlignmentConfig) -> list:
             aligned.keyarea = template.keyarea
             propagate_features(unaligned[i], aligned, H, cfg)
 
+            if cfg.score_alignment:
+                aligned.stats = iu.score_alignment(unaligned[i], aligned, template, H)
         # Store as a comparison template for later images, and record it
         # as a result of this run
         templates.append(aligned)
         aligned_images.append(aligned)
-        iu.export_image(aligned, out_dir)
+        if cfg.export_images:
+            iu.export_image(aligned, out_dir)
 
         # Free template/unaligned image data that is no longer needed
         drop_index = len(templates) - cfg.max_comparisons - 1
@@ -278,7 +285,14 @@ if __name__ == "__main__":
 
     start = time.time()
 
-    results = [superpoint_alignment_job(job, cfg) for job in a_jobs]
+    for job in a_jobs:
+        superpoint_alignment_job(job, cfg)
+
+        # Return GPU memory cached for this job
+        if cfg.device == "mps":
+            torch.mps.empty_cache()
+        elif cfg.device == "cuda":
+            torch.cuda.empty_cache()
 
     end = time.time()
     print("Runtime:", end - start, "seconds")

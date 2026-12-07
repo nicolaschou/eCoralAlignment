@@ -17,3 +17,9 @@ __pycache__/
 
 #VSCode
 .vscode/
+
+# Benchmark test images (keep the folders, not the images)
+unaligned/*
+!unaligned/.gitkeep
+templates/*
+!templates/.gitkeep
